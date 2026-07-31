@@ -1,0 +1,8 @@
+terraform/notes-app-ec2
+terraform/notes-app-ec2.pub
+scripts
+dev
+scripts
+.env
+.env.example
+.DS_Store

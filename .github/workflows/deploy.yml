@@ -1,0 +1,69 @@
+name: Deploy Workflow
+
+on:
+  workflow_call:
+    inputs:
+      ec2_ip: { required: true, type: string }
+      image_tag: { required: true, type: string }
+    secrets:
+      private_key: { required: true }
+      DB_HOST: { required: true }
+      DB_USER: { required: true }
+      DB_NAME: { required: true }
+      DB_PASSWORD: { required: true }
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Inject Live Data into Manifests
+        run: |
+          echo "Injecting Tag (${{ inputs.image_tag }})"
+          set -e
+          sed -i 's|hunjanhar/notes-app:.*|hunjanhar/notes-app:${{ inputs.image_tag }}e|g' k8s/prod/deployment.yml
+
+      - name: Setup Private SSH Key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.private_key }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ inputs.ec2_ip }} >> ~/.ssh/known_hosts
+
+      - name: Sync Manifests to EC2
+        run: |
+          ssh ubuntu@${{ inputs.ec2_ip }} "mkdir -p /tmp/notes-app"
+          scp -r ./k8s/prod/. ubuntu@${{ inputs.ec2_ip }}:/tmp/notes-app/
+      
+      - name: Deploy Manifests via SSH
+        run: |
+          ssh ubuntu@${{ inputs.ec2_ip }} "
+          export KUBECONFIG=~/.kube/config
+          kubectl apply -k /tmp/notes-app/.
+          kubectl delete secret db-host-secret db-user-secret db-name-secret db-password-secret --namespace notes-app-ns --ignore-not-found
+        
+          kubectl create secret generic db-host-secret --from-literal=db-host='${{ secrets.DB_HOST }}' --namespace notes-app-ns
+          kubectl create secret generic db-user-secret --from-literal=db-user='${{ secrets.DB_USER }}' --namespace notes-app-ns
+          kubectl create secret generic db-name-secret --from-literal=db-name='${{ secrets.DB_NAME }}' --namespace notes-app-ns
+          kubectl create secret generic db-password-secret --from-literal=db-password='${{ secrets.DB_PASSWORD }}' --namespace notes-app-ns
+          "
+      
+      - name: Enable Services in Background
+        run: |
+          ssh ubuntu@${{ inputs.ec2_ip }} "
+          export KUBECONFIG=~/.kube/config
+
+          echo 'Waiting for core deployments to be fully ready...'
+          kubectl rollout status deployment/notes-app-deployment -n notes-app-ns --timeout=90s
+          kubectl wait --namespace monitoring --for=condition=ready pod -l app.kubernetes.io/name=grafana --timeout=90s
+          kubectl wait --namespace monitoring --for=condition=ready pod -l app.kubernetes.io/name=prometheus --timeout=90s
+
+          mkdir -p /tmp/logs
+          mysql -v -h '${{ secrets.DB_HOST }}' -u '${{ secrets.DB_USER }}' -p'${{ secrets.DB_PASSWORD }}' '${{ secrets.DB_NAME }}' < /tmp/notes-app/NotesApp.sql | tee /tmp/logs/migration-output.log
+          sudo killall kubectl || true
+          nohup kubectl port-forward svc/prometheus-stack-grafana 3000:80 -n monitoring --address 0.0.0.0 > /tmp/logs/log-grafana.txt 2>&1 &
+          nohup kubectl port-forward svc/prometheus-stack-kube-prom-prometheus 9090:9090 -n monitoring --address 0.0.0.0 > /tmp/logs/log-prometheus.txt 2>&1 &
+          nohup kubectl port-forward svc/notes-app-service 8000:80 -n notes-app-ns --address 0.0.0.0  > /tmp/logs/log-application.txt 2>&1 &
+          "

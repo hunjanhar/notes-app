@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notes-app-deployment
+  namespace: notes-app-ns
+  labels:
+    app: notes-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notes-app
+  template:
+    metadata:
+      labels:
+        app: notes-app
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: notes-app
+        image: hunjanhar/notes-app:latest
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DB_HOST
+            valueFrom:
+              secretKeyRef:
+                name: db-host-secret
+                key: db-host
+          - name: DB_USER
+            valueFrom:
+              secretKeyRef:
+                name: db-user-secret
+                key: db-user
+          - name: DB_NAME
+            valueFrom:
+              secretKeyRef:
+                name: db-name-secret
+                key: db-name
+          - name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: db-password-secret
+                key: db-password
+        resources:
+          requests:
+            cpu: "100m"   
+            memory: "256Mi"
+          limits:
+              cpu: "500m"
+              memory: "768Mi"
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: apache-config-volume
+          mountPath: /etc/apache2/conf-enabled/server-status.conf
+          subPath: server-status.conf
+        - name: tmp-volume
+          mountPath: /tmp
+        - name: apache-logs
+          mountPath: /var/log/apache2
+        - name: run-volume
+          mountPath: /var/run
+
+      - name: apache-exporter
+        image: lusotycoon/apache-exporter:latest
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+        args:
+          - "--scrape_uri=http://localhost/server-status?auto"
+        ports:
+          - containerPort: 9117
+        resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi" 
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+
+      volumes:
+      - name: apache-config-volume
+        configMap:
+          name: apache-status-config
+      - name: tmp-volume
+        emptyDir: {}
+      - name: apache-logs
+        emptyDir: {}
+      - name: run-volume
+        emptyDir: {}

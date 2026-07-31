@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: notes-app-ns
+
+resources:
+  - namespace.yml
+  - deployment.yml
+  - service.yml
+  - scaling-app.yml
+  - service-monitor.yml
+
+
+configMapGenerator:
+- name: mysql-init-script
+  files:
+    - NotesApp.sql
+- name: apache-status-config
+  files:
+    - server-status.conf

@@ -1,0 +1,10 @@
+remote-infa
+terraform
+scripts
+dev
+.env
+.env.example
+k3d-install.sh
+monitoring.sh
+.DS_Store
+docker-compose.yml

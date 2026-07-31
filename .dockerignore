@@ -1,0 +1,16 @@
+.github
+k8s
+remote-infa
+terraform
+scripts
+.dockerignore
+.env
+.env.example
+.git
+.gitignore
+docker-compose.yml
+Dockerfile
+k3d-install.sh
+monitoring.sh
+NotesApp.sql
+assets
